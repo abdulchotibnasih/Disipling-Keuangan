@@ -506,13 +506,19 @@ let tT;function toast(msg,act,fn){const el=$('#toast');el.innerHTML=`<span>${esc
 function ask(title,msg,ok='Hapus'){return new Promise(res=>{openSheet(`<h3>${esc(title)}</h3><p class="mut">${esc(msg)}</p><div class="act"><button class="ghost" id="ano">Batal</button><button class="pri danger" id="aok">${esc(ok)}</button></div>`);$('#ano').onclick=()=>{closeSheet();res(false)};$('#aok').onclick=()=>{closeSheet();res(true)}})}
 function pick(title,opts,cur,cb){openSheet(`<h3>${esc(title)}</h3>${opts.map(([v,l,ic])=>`<button class="opt${String(v)===String(cur)?' on':''}" data-v="${esc(v)}">${ic?`<span class="ico">${ico(ic)}</span>`:''}<span class="m">${esc(l)}</span>${String(v)===String(cur)?ico('check'):''}</button>`).join('')}`);shEl.onclick=e=>{const b=e.target.closest('.opt');if(!b)return;shEl.onclick=null;closeSheet();cb(b.dataset.v)}}
 const fmtIn=v=>v?Math.round(v).toLocaleString('id-ID'):'';
+function liveAmt(el){let prev=el.value;el.addEventListener('input',ev=>{const v=el.value;if(!/^[\d.]*$/.test(v)){prev=v;return}
+ const pos=el.selectionStart??v.length;let before=v.slice(0,pos).replace(/\D/g,'').length;let dg=v.replace(/\D/g,'');
+ if(ev.inputType==='deleteContentBackward'&&dg===prev.replace(/\D/g,'')&&before>0){dg=dg.slice(0,before-1)+dg.slice(before);before--}
+ dg=dg.replace(/^0+(?=\d)/,'').slice(0,15);
+ const f=dg?Number(dg).toLocaleString('id-ID'):'';prev=f;if(f===v)return;el.value=f;let n=0,p=0;while(p<f.length&&n<before){if(/\d/.test(f[p]))n++;p++}try{el.setSelectionRange(p,p)}catch(e){}})}
 function form(title,fields,{onSave,onDel,saveLabel='Simpan',onChange,note}={}){
  const f=fields.map(x=>{const id='f_'+x.k;let inp;
   if(x.t==='sel')inp=`<select id="${id}">${x.o.map(([v,l])=>`<option value="${esc(v)}"${String(v)===String(x.v??'')?' selected':''}>${esc(l)}</option>`).join('')}</select>`;
-  else inp=`<input id="${id}" ${x.t==='amt'?'inputmode="decimal"':x.t==='date'?'type="date"':x.t==='num'?'inputmode="numeric"':''} value="${esc(x.t==='amt'?fmtIn(x.v):x.v??'')}" placeholder="${esc(x.ph||(x.t==='amt'?'mis. 25k atau 25.000':''))}">`;
+  else inp=`<input id="${id}" ${x.t==='amt'?'inputmode="decimal" data-amt':x.t==='date'?'type="date"':x.t==='num'?'inputmode="numeric"':''} value="${esc(x.t==='amt'?fmtIn(x.v):x.v??'')}" placeholder="${esc(x.ph||(x.t==='amt'?'mis. 25k atau 25.000':''))}">`;
   return`<label class="fl" data-k="${x.k}"><span>${esc(x.l)}</span>${inp}</label>`}).join('');
  openSheet(`<h3>${esc(title)}</h3>${note?`<p class="mut sm" style="margin-top:-8px">${esc(note)}</p>`:''}<form id="sf">${f}<div class="act">${onDel?'<button type="button" class="ghost danger" id="sdel">Hapus</button>':''}<button type="button" class="ghost" id="scn">Batal</button><button class="pri">${esc(saveLabel)}</button></div></form>`);
  const get=()=>{const o={};for(const x of fields){const el=$('#f_'+x.k);o[x.k]=x.t==='amt'?parseAmt(el.value):el.value.trim()}return o};
+ shEl.querySelectorAll('[data-amt]').forEach(liveAmt);
  $('#scn').onclick=closeSheet;if(onDel)$('#sdel').onclick=()=>{closeSheet();onDel()};
  if(onChange){$('#sf').addEventListener('change',()=>onChange(get));onChange(get)}
  $('#sf').onsubmit=e=>{e.preventDefault();const err=onSave(get());if(err){toast(err);return}closeSheet()}}
