@@ -1,20 +1,32 @@
-# Catat Uang
+# Disipling Arto
 
 Aplikasi pencatat keuangan pribadi untuk HP: catat lewat chat ("kopi 25k"), banyak dompet, statistik, budget, target tabungan, tagihan rutin, utang-piutang, dan streak.
 
 ## Privasi
 
-- Semua data tersimpan **hanya di browser perangkatmu** (localStorage). Tidak ada server, akun, atau database.
-- Aplikasi tidak mengirim data ke mana pun dan tidak memuat apa pun dari luar (tanpa Google Fonts, analitik, atau CDN). Ini dikunci dengan Content Security Policy `connect-src 'self'`.
-- Repo ini hanya berisi kode. Data keuanganmu tidak pernah masuk ke GitHub.
-- Konsekuensinya: kalau data browser dihapus atau HP hilang, data ikut hilang. Unduh cadangan rutin lewat **Dompet → Unduh cadangan**.
+- Data tersimpan di browser perangkatmu (localStorage). Tidak ada server atau database milik aplikasi.
+- Aplikasi tidak memuat apa pun dari luar (tanpa Google Fonts, analitik, atau CDN). Koneksi keluar dikunci dengan Content Security Policy hanya ke `api.github.com`, dan itu pun hanya untuk sinkron.
+- Repo ini hanya berisi kode. Data keuanganmu tidak pernah masuk ke repo.
+
+## Sinkron antar perangkat (opsional)
+
+Menu **Dompet → Aktifkan sinkron lewat GitHub**.
+
+1. Buat token di https://github.com/settings/tokens/new?scopes=gist&description=Disipling%20Arto dengan izin **gist** saja.
+2. Tempel token, lalu buat kata sandi sinkron.
+3. Di perangkat lain, lakukan hal yang sama dengan **kata sandi yang sama**.
+
+Cara kerjanya: data dienkripsi di perangkat (AES-256-GCM, kunci dari kata sandi lewat PBKDF2 310.000 putaran), lalu disimpan di satu secret gist `catat-uang-sync.json` milikmu. GitHub hanya melihat teks acak. Catatan dari beberapa perangkat digabung per transaksi, termasuk yang dihapus.
+
+- Kata sandi tidak bisa dipulihkan. Kalau lupa, data di gist tidak bisa dibuka, tapi data di tiap perangkat tetap aman.
+- Token dan kunci tersimpan di perangkat. Kalau HP hilang, hapus token di GitHub (Settings → Developer settings → Personal access tokens).
 
 ## Pasang di GitHub Pages
 
-1. Buat repo baru di github.com, misalnya `catat-uang`.
+1. Buat repo baru di github.com, misalnya `Disipling-Keuangan`.
 2. Upload semua file di folder ini (Add file → Upload files) lalu Commit.
 3. Buka Settings → Pages → Source: **Deploy from a branch**, Branch: `main`, folder `/ (root)` → Save.
-4. Tunggu 1–2 menit. Aplikasi bisa dibuka di `https://<username>.github.io/catat-uang/`.
+4. Tunggu 1–2 menit. Aplikasi bisa dibuka di `https://<username>.github.io/Disipling-Keuangan/`.
 
 GitHub Pages gratis untuk repo **publik**. Itu aman karena isinya hanya kode, bukan data.
 

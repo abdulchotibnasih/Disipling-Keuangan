@@ -1,5 +1,5 @@
 // Menyimpan file aplikasi agar bisa dibuka tanpa internet. Tidak menyentuh data keuangan.
-const CACHE = 'catat-uang-v1';
+const CACHE = 'catat-uang-v3';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

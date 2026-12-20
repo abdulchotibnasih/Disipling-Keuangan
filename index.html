@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Catat Uang</title>
+<title>Disipling Arto</title>
 <meta name="theme-color" content="#0b0b0c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Catat Uang">
+<meta name="apple-mobile-web-app-title" content="Disipling Arto">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://gist.githubusercontent.com; manifest-src 'self'">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -37,7 +37,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .eye{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--card)}
 </style>
 <div class="app">
-<div class="top"><h1 id="ttl">Beranda</h1><div style="display:flex;gap:8px;align-items:center"><span class="pill" id="stat">Menyambung…</span><button class="eye" id="eye" aria-label="Sembunyikan nominal"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+<div class="top"><h1 id="ttl">Beranda</h1><div style="display:flex;gap:8px;align-items:center"><button class="pill" id="stat">Hanya di HP ini</button><button class="eye" id="eye" aria-label="Sembunyikan nominal"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
 
 <style>
 .hero{background:var(--hb);color:var(--hi);border-radius:26px;padding:20px;border:1px solid var(--line)}
@@ -223,14 +223,81 @@ const S={};COLS.forEach(c=>S[c]=new Map());
 let mode='local';const loaded=new Set();
 const ready=Promise.resolve();
 function loadLocal(){const j=ls.get('cu_data',{});COLS.forEach(c=>{S[c]=new Map((j[c]||[]).map(o=>[o.id,o]));loaded.add(c)})}
-function saveLocal(){const j={};COLS.forEach(c=>j[c]=[...S[c].values()]);ls.set('cu_data',j)}
-async function put(c,o){S[c].set(o.id,o);saveLocal();render()}
-async function putMany(c,arr){arr.forEach(o=>S[c].set(o.id,o));saveLocal();render()}
-async function del(c,id){S[c].delete(id);saveLocal();render()}
-function setStat(){$('#stat').textContent='Hanya di HP ini'}
+let tomb=ls.get('cu_tomb',{});COLS.forEach(c=>tomb[c]=tomb[c]||{});
+function saveLocal(){const j={};COLS.forEach(c=>j[c]=[...S[c].values()]);ls.set('cu_data',j);ls.set('cu_tomb',tomb)}
+async function put(c,o){o={...o,u:Date.now()};S[c].set(o.id,o);saveLocal();render();schedule()}
+async function putMany(c,arr){const now=Date.now();arr.forEach((o,k)=>S[c].set(o.id,{...o,u:now+k}));saveLocal();render();schedule()}
+async function del(c,id){S[c].delete(id);tomb[c][id]=Date.now();saveLocal();render();schedule()}
+function setStat(){const el=$('#stat');if(!sync){el.textContent='Hanya di HP ini';return}
+ el.textContent=syncing?'Menyinkronkan…':sync.err?'Sinkron gagal':sync.last?'Sinkron '+new Date(sync.last).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):'Sinkron aktif';el.style.color=sync.err&&!syncing?'var(--red)':''}
+
+/* ---------- sinkron terenkripsi ke GitHub Gist ---------- */
+const GH='https://api.github.com',SF='catat-uang-sync.json';
+let sync=ls.get('cu_sync',null),KEY=null,syncing=false,again=false,sT;
+const enc=new TextEncoder(),dec=new TextDecoder();
+function toB64(buf){const u=new Uint8Array(buf);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)}
+const fromB64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+async function deriveKey(pass,salt){const base=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},true,['encrypt','decrypt'])}
+async function getKey(){if(!KEY)KEY=await crypto.subtle.importKey('raw',fromB64(sync.key),'AES-GCM',false,['encrypt','decrypt']);return KEY}
+async function seal(obj,key){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(obj)));return JSON.stringify({app:'catat-uang',v:1,salt:sync.salt,iv:toB64(iv),ct:toB64(ct)})}
+async function unseal(txt,key){const j=JSON.parse(txt);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(j.iv)},key,fromB64(j.ct));return JSON.parse(dec.decode(pt))}
+async function gh(token,p,opt={}){let r;try{r=await fetch(GH+p,{...opt,cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json',...(opt.body?{'Content-Type':'application/json'}:{})}})}catch(e){throw new Error('Tidak ada koneksi internet')}
+ if(r.status===401)throw new Error('Token GitHub tidak valid atau sudah kedaluwarsa');
+ if(r.status===404&&p.startsWith('/gists/'))throw new Error('Data sinkron di GitHub tidak ditemukan. Atur ulang sinkron.');
+ if(r.status===403||r.status===404)throw new Error('Token belum punya izin gist');
+ if(!r.ok)throw new Error('GitHub sedang bermasalah ('+r.status+')');return r.json()}
+async function readGist(token,id){const g=await gh(token,'/gists/'+id);const f=g.files?.[SF];if(!f)return null;if(f.truncated){const r=await fetch(f.raw_url,{cache:'no-store'});return r.text()}return f.content}
+async function findGist(token){for(let pg=1;pg<=5;pg++){const L=await gh(token,'/gists?per_page=100&page='+pg);const g=L.find(x=>x.files&&x.files[SF]);if(g)return g.id;if(L.length<100)return null}return null}
+const snap=()=>({cols:Object.fromEntries(COLS.map(c=>[c,[...S[c].values()]])),tomb});
+const sig=o=>COLS.map(c=>(o.cols?.[c]||[]).map(x=>x.id+':'+(x.u||0)).sort().join(',')+'#'+Object.entries(o.tomb?.[c]||{}).map(([k,v])=>k+':'+v).sort().join(',')).join('|');
+function merge(r){let ch=false;
+ for(const c of COLS){const rt=r.tomb?.[c]||{};for(const[id,t]of Object.entries(rt))if(!(tomb[c][id]>=t))tomb[c][id]=t;
+  for(const o of r.cols?.[c]||[]){const l=S[c].get(o.id);if(!l||(o.u||0)>(l.u||0)){S[c].set(o.id,o);ch=true}}
+  for(const[id,t]of Object.entries(tomb[c])){const l=S[c].get(id);if(l&&(l.u||0)<=t){S[c].delete(id);ch=true}}}
+ return ch}
+function schedule(){if(!sync)return;clearTimeout(sT);sT=setTimeout(doSync,2000)}
+async function doSync(pre){if(!sync)return;if(syncing){again=true;return}syncing=true;setStat();
+ try{const key=await getKey();let remote=pre||null;
+  if(!remote){const txt=await readGist(sync.token,sync.gist);if(txt){try{remote=await unseal(txt,key)}catch(e){throw new Error('Kata sandi sinkron sudah diganti di perangkat lain. Atur ulang sinkron.')}}}
+  if(remote&&merge(remote)){saveLocal();render()}
+  if(!remote||sig(remote)!==sig(snap()))await gh(sync.token,'/gists/'+sync.gist,{method:'PATCH',body:JSON.stringify({files:{[SF]:{content:await seal(snap(),key)}}})});
+  sync.last=Date.now();sync.err=''}
+ catch(e){sync.err=e.message||'Gagal sinkron'}
+ if(sync)ls.set('cu_sync',sync);syncing=false;setStat();if(view==='acct')render();
+ if(again){again=false;doSync()}}
+async function setupSync(token,pass){
+ sync=null;KEY=null;syncing=true;$('#stat').textContent='Menyambung…';
+ try{const me=await gh(token,'/user');let id=await findGist(token),salt,remote=null,key;
+  if(id){const txt=await readGist(token,id);salt=fromB64(JSON.parse(txt).salt);key=await deriveKey(pass,salt);
+   try{remote=await unseal(txt,key)}catch(e){throw new Error('Kata sandi tidak cocok dengan data sinkron yang sudah ada di GitHub')}}
+  else{salt=crypto.getRandomValues(new Uint8Array(16));key=await deriveKey(pass,salt)}
+  sync={token,gist:id,salt:toB64(salt),key:toB64(await crypto.subtle.exportKey('raw',key)),user:me.login,last:0,err:''};
+  if(!id){const g=await gh(token,'/gists',{method:'POST',body:JSON.stringify({description:'Disipling Arto – data sinkron terenkripsi',public:false,files:{[SF]:{content:await seal(snap(),key)}}})});sync.gist=g.id}
+  ls.set('cu_sync',sync);syncing=false;await doSync(remote);
+  toast(remote?'Tersambung. Data dari perangkat lain sudah digabung.':'Sinkron aktif. Pasang token dan kata sandi yang sama di perangkat lain.')}
+ catch(e){syncing=false;sync=null;KEY=null;ls.set('cu_sync',null);toast(e.message||'Gagal menyambung');setStat()}
+ render()}
+function syncForm(){
+ openSheet(`<h3>Sinkron antar perangkat</h3>
+ <p class="mut sm" style="margin-top:-6px">Data dikunci dengan kata sandimu di perangkat ini, lalu disimpan di secret gist akun GitHub-mu. GitHub dan siapa pun tanpa kata sandi tidak bisa membacanya.</p>
+ <p class="sm"><b>1.</b> Buat token di GitHub, centang <b>gist</b> saja: <a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Disipling%20Arto" target="_blank" rel="noopener">buka halaman token</a><br><b>2.</b> Tempel tokennya di bawah, lalu buat kata sandi sinkron. Di perangkat lain, pakai token (boleh token baru) dan kata sandi yang sama.</p>
+ <form id="syf"><label class="fl"><span>Token GitHub</span><input id="sy_t" type="password" autocomplete="off" placeholder="ghp_…" spellcheck="false"></label>
+ <label class="fl"><span>Kata sandi sinkron (min. 8 karakter)</span><input id="sy_p" type="password" autocomplete="new-password"></label>
+ <label class="fl"><span>Ulangi kata sandi</span><input id="sy_p2" type="password" autocomplete="new-password"></label>
+ <p class="sm w">Kata sandi ini tidak bisa dipulihkan. Kalau lupa, data di GitHub tidak bisa dibuka (data di perangkat tetap aman).</p>
+ <div class="act"><button type="button" class="ghost" id="syn">Batal</button><button class="pri">Sambungkan</button></div></form>`);
+ $('#syn').onclick=closeSheet;
+ $('#syf').onsubmit=e=>{e.preventDefault();const t=$('#sy_t').value.trim(),p=$('#sy_p').value,p2=$('#sy_p2').value;
+  if(!/^(ghp_|github_pat_|gho_)[A-Za-z0-9_]{20,}$/.test(t)){toast('Token tidak dikenali. Salin ulang dari GitHub.');return}
+  if(p.length<8){toast('Kata sandi minimal 8 karakter');return}if(p!==p2){toast('Kata sandi tidak sama');return}
+  closeSheet();toast('Menyambung ke GitHub…');setupSync(t,p)}}
+async function unsync(){if(!await ask('Putuskan sinkron?','Data di perangkat ini tetap ada. Data di GitHub tidak dihapus dan bisa disambungkan lagi nanti.','Putuskan'))return;sync=null;KEY=null;ls.set('cu_sync',null);setStat();render();toast('Sinkron diputus di perangkat ini')}
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&sync&&Date.now()-(sync.last||0)>20000)doSync()});
+addEventListener('online',()=>{if(sync)doSync()});
+setInterval(()=>{if(sync&&document.visibilityState==='visible')doSync()},120000);
 loadLocal();
 try{navigator.storage?.persist?.()}catch(e){}
-addEventListener('storage',e=>{if(e.key==='cu_data'){loadLocal();render()}});
+addEventListener('storage',e=>{if(e.key==='cu_data'){tomb=ls.get('cu_tomb',tomb);COLS.forEach(c=>tomb[c]=tomb[c]||{});loadLocal();render()}});
 
 /* ---------- helpers ---------- */
 const wl=()=>[...S.wallet.values()].sort((a,b)=>(a.ts||0)-(b.ts||0));
@@ -421,7 +488,7 @@ function rHome(){
  const al=[];
  for(const x of S.bill.values()){const d=billDue(x);if(!d.paid&&d.days<=3)al.push(`<div class="alert"><span class="dot" style="background:var(--${d.days<0?'red':'warn'})"></span><div style="flex:1"><b>${esc(x.name)}</b> <span class="mut sm">${d.days<0?'lewat '+(-d.days)+' hari':d.days===0?'jatuh tempo hari ini':d.days+' hari lagi'} · ${rp(+x.amount)}</span></div><button class="btn alt" style="height:38px" data-pay="${x.id}">Bayar</button></div>`)}
  for(const x of S.budget.values()){const s=catSpent(x.cat,a,b),p=s/+x.limit;if(p>=.8)al.push(`<div class="alert"><span class="dot" style="background:var(--${p>=1?'red':'warn'})"></span><div><b>Budget ${esc(catOf(x.cat).l)}</b> <span class="mut sm">${p>=1?'lewat '+rp(s-+x.limit):'terpakai '+Math.round(p*100)+'%'}</span></div></div>`)}
- const lb=ls.get('cu_bak',0);if(S.tx.size>=20&&Date.now()-lb>7*864e5)al.push(`<div class="alert"><span class="dot" style="background:var(--warn)"></span><div style="flex:1"><b>Waktunya cadangkan data</b> <span class="mut sm">${lb?'terakhir '+Math.floor((Date.now()-lb)/864e5)+' hari lalu':'belum pernah'}</span></div><button class="btn alt" style="height:38px" id="hbak">Unduh</button></div>`);
+ const lb=ls.get('cu_bak',0);if(!sync&&S.tx.size>=20&&Date.now()-lb>7*864e5)al.push(`<div class="alert"><span class="dot" style="background:var(--warn)"></span><div style="flex:1"><b>Waktunya cadangkan data</b> <span class="mut sm">${lb?'terakhir '+Math.floor((Date.now()-lb)/864e5)+' hari lalu':'belum pernah'}</span></div><button class="btn alt" style="height:38px" id="hbak">Unduh</button></div>`);
  const wk=[];for(let k=6;k>=0;k--){const d=new Date();d.setDate(d.getDate()-k);wk.push(`<i class="${st.ds.has(ymd(d))?'on':''}" title="${ymd(d)}"></i>`)}
  $('#homeTop').innerHTML=`<div class="hero"><div class="sm">Total saldo · ${wl().length} dompet</div><div class="big">${rp(total)}</div>
  <div class="two"><div><span class="sm">Masuk ${MONL[new Date().getMonth()]}</span><b>${sh(i)}</b></div><div><span class="sm">Keluar ${MONL[new Date().getMonth()]}</span><b>${sh(o)}</b></div></div>
@@ -553,17 +620,20 @@ function rAcct(){const W=wl();const tot=W.reduce((s,w)=>s+bal(w.id),0);const bd=
  <div class="badges">${bd.map(([t,d,on])=>`<div class="badge ${on?'on':''}"><b>${esc(t)}</b><span>${esc(d)}</span></div>`).join('')}</div>
  <h2>Cara catat cepat</h2><ul class="help"><li><code>kopi 25k</code> → pengeluaran, kategori otomatis</li><li><code>gaji 8jt bca</code> → pemasukan ke BCA</li><li><code>tf bca ke gopay 200k</code> → transfer antar dompet</li><li><code>bensin 30rb kemarin</code> → tanggal kemarin</li><li><code>makan 1,5jt pakai kartu kredit</code> → pilih dompet lewat nama</li></ul>
  <p class="sm mut">Kategori yang kamu ubah akan diingat untuk catatan dengan nama yang sama.</p>
- <h2>Data</h2><div class="sm mut">Semua data hanya tersimpan di browser HP ini. Tidak ada server, tidak ada akun, tidak ada yang dikirim ke mana pun. Kalau HP hilang atau data browser dihapus, data ikut hilang, jadi rutin unduh cadangan.${ls.get('cu_bak',0)?' Cadangan terakhir: '+esc(dlabel(ymd(new Date(ls.get('cu_bak',0))))):' Belum pernah membuat cadangan.'}</div>
+ <h2>Sinkron antar perangkat</h2>${sync?`<div class="card" style="margin-top:8px"><b>Aktif · GitHub ${esc(sync.user||'')}</b><div class="sm ${sync.err?'r':'mut'}">${sync.err?esc(sync.err):sync.last?'Terakhir sinkron '+esc(dlabel(ymd(new Date(sync.last))).toLowerCase())+' '+new Date(sync.last).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}):'Belum sinkron'}</div><div class="sm mut" style="margin-top:4px">Terenkripsi AES-256. Hanya perangkat dengan kata sandimu yang bisa membuka.</div>
+ <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button class="btn" id="bsy">Sinkron sekarang</button><button class="btn alt" id="bsyr">Atur ulang</button><button class="btn alt danger" id="bsyx">Putuskan</button></div></div>`
+ :`<div class="sm mut">Belum aktif. Data hanya ada di perangkat ini.</div><div class="set"><button id="bsyr">Aktifkan sinkron lewat GitHub</button></div>`}
+ <h2>Data</h2><div class="sm mut">${sync?'Data tersimpan di perangkat ini dan disalin terenkripsi ke gist GitHub-mu. Tidak ada yang dikirim ke tempat lain.':'Semua data hanya tersimpan di browser perangkat ini. Tidak ada server, tidak ada akun, tidak ada yang dikirim ke mana pun. Kalau HP hilang atau data browser dihapus, data ikut hilang, jadi rutin unduh cadangan atau aktifkan sinkron.'}${ls.get('cu_bak',0)?' Cadangan terakhir: '+esc(dlabel(ymd(new Date(ls.get('cu_bak',0))))):' Belum pernah membuat cadangan.'}</div>
  <div class="set"><button id="bbak">Unduh cadangan (.json)</button><button id="bres">Pulihkan dari file cadangan</button><button id="bcsv">Unduh CSV (buka di Excel / Sheets)</button>${S.tx.size?'':'<button data-ob="sample">Isi data contoh</button>'}<button id="bwipe" class="danger">Hapus semua data</button></div>`;
- $('#btr').onclick=trForm;$('#bcsv').onclick=csv;$('#bbak').onclick=backup;$('#bres').onclick=restore;$('#bwipe').onclick=wipe}
+ $('#btr').onclick=trForm;$('#bsyr').onclick=syncForm;if(sync){$('#bsy').onclick=()=>doSync();$('#bsyx').onclick=unsync}$('#bcsv').onclick=csv;$('#bbak').onclick=backup;$('#bres').onclick=restore;$('#bwipe').onclick=wipe}
 async function copy(txt,msg){try{await navigator.clipboard.writeText(txt);toast(msg)}catch(e){openSheet(`<h3>Salin manual</h3><textarea readonly id="cpt">${esc(txt)}</textarea><div class="act"><button class="pri" id="cpo">Selesai</button></div>`);$('#cpt').select();$('#cpo').onclick=closeSheet}}
 function dl(name,txt,type){const u=URL.createObjectURL(new Blob([txt],{type}));const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)}
-function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const rows=[['Tanggal','Jenis','Kategori','Nominal','Dompet','Ke dompet','Catatan'],...txs().reverse().map(t=>[t.date,{out:'Pengeluaran',in:'Pemasukan',tr:'Transfer'}[t.type],catOf(t.cat).l,t.amount,wname(t.wallet),t.to?wname(t.to):'',t.note])];dl('catat-uang-'+today()+'.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');toast('CSV diunduh')}
-function backup(){const j={v:1,at:new Date().toISOString()};COLS.forEach(c=>j[c]=[...S[c].values()]);dl('catat-uang-cadangan-'+today()+'.json',JSON.stringify(j),'application/json');ls.set('cu_bak',Date.now());toast('Cadangan diunduh. Simpan di tempat aman.');render()}
+function csv(){const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const rows=[['Tanggal','Jenis','Kategori','Nominal','Dompet','Ke dompet','Catatan'],...txs().reverse().map(t=>[t.date,{out:'Pengeluaran',in:'Pemasukan',tr:'Transfer'}[t.type],catOf(t.cat).l,t.amount,wname(t.wallet),t.to?wname(t.to):'',t.note])];dl('disipling-arto-'+today()+'.csv','\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n'),'text/csv');toast('CSV diunduh')}
+function backup(){const j={v:1,at:new Date().toISOString()};COLS.forEach(c=>j[c]=[...S[c].values()]);dl('disipling-arto-cadangan-'+today()+'.json',JSON.stringify(j),'application/json');ls.set('cu_bak',Date.now());toast('Cadangan diunduh. Simpan di tempat aman.');render()}
 function restore(){openSheet(`<h3>Pulihkan data</h3><p class="mut sm">Pilih file cadangan (.json). Data yang sama akan ditimpa, data lain tetap ada.</p><label class="fl"><span>File cadangan</span><input type="file" id="rfile" accept=".json,application/json"></label><p class="mut sm">Atau tempel isinya:</p><textarea id="rst" placeholder='{"v":1,...}'></textarea><div class="act"><button class="ghost" id="rno">Batal</button><button class="pri" id="rok">Pulihkan</button></div>`);
  $('#rno').onclick=closeSheet;$('#rfile').onchange=async e=>{const f=e.target.files[0];if(f)$('#rst').value=await f.text()};$('#rok').onclick=async()=>{let j;try{j=JSON.parse($('#rst').value)}catch(e){toast('Teks cadangan tidak valid');return}closeSheet();let n=0;for(const c of COLS)if(Array.isArray(j[c])){const arr=j[c].filter(o=>o&&typeof o.id==='string');n+=arr.length;await putMany(c,arr)}toast(n+' data dipulihkan')}}
-async function wipe(){if(!await ask('Hapus semua data?','Semua transaksi, dompet, budget, target, tagihan, dan utang akan hilang permanen. Buat cadangan dulu kalau perlu.','Hapus semua'))return;
- await ready;for(const c of COLS){const ids=[...S[c].keys()];S[c].clear();if(mode==='db')for(const id of ids){try{await DB.doc(path(c)+'/'+id).delete()}catch(e){}}}if(mode!=='db')saveLocal();render();toast('Semua data dihapus')}
+async function wipe(){if(!await ask('Hapus semua data?','Semua transaksi, dompet, budget, target, tagihan, dan utang akan hilang permanen'+(sync?', juga di semua perangkat yang tersinkron':'')+'. Buat cadangan dulu kalau perlu.','Hapus semua'))return;
+ const now=Date.now();for(const c of COLS){for(const id of S[c].keys())tomb[c][id]=now;S[c].clear()}saveLocal();render();schedule();toast('Semua data dihapus')}
 
 /* sample */
 async function sample(){const t0=Date.now();const W=[{id:uid(),name:'Tunai',kind:'cash',init:350000,ts:t0},{id:uid(),name:'BCA',kind:'bank',init:4200000,ts:t0+1},{id:uid(),name:'GoPay',kind:'ewallet',init:150000,ts:t0+2}];
@@ -579,9 +649,10 @@ async function sample(){const t0=Date.now();const W=[{id:uid(),name:'Tunai',kind
  toast('Data contoh dimuat. Hapus lewat Dompet → Hapus semua data.')}
 
 /* boot */
+$('#stat').onclick=()=>go('acct');
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 function start(d){if(d&&d.q){qi.value=d.q;onQ()}go(d&&d.view&&TT[d.view]?d.view:view in TT?view:'home');setStat()}
-start({});
+start({});if(sync)doSync();
 }
 </script>
 </body>
