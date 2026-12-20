@@ -1,11 +1,11 @@
 # Disipling Arto
 
-Aplikasi pencatat keuangan pribadi untuk HP: catat lewat chat ("kopi 25k"), banyak dompet, statistik, budget, target tabungan, tagihan rutin, utang-piutang, dan streak.
+Aplikasi pencatat keuangan pribadi untuk HP, dengan tampilan bergaya Ollo: catat lewat keypad, ketik cepat ("kopi 25k") atau suara, banyak dompet, statistik, budget, target tabungan, tagihan, transaksi rutin, utang-piutang, level dan lencana.
 
 ## Privasi
 
 - Data tersimpan di browser perangkatmu (localStorage). Tidak ada server atau database milik aplikasi.
-- Aplikasi tidak memuat apa pun dari luar (tanpa Google Fonts, analitik, atau CDN). Koneksi keluar dikunci dengan Content Security Policy hanya ke `api.github.com`, dan itu pun hanya untuk sinkron.
+- Aplikasi tidak memuat apa pun dari luar (font disertakan di repo, tanpa analitik atau CDN). Koneksi keluar dikunci dengan Content Security Policy hanya ke `api.github.com`, dan itu pun hanya untuk sinkron.
 - Repo ini hanya berisi kode. Data keuanganmu tidak pernah masuk ke repo.
 
 ## Sinkron antar perangkat (opsional)
@@ -47,4 +47,5 @@ Di HP lama: Dompet → Unduh cadangan. Di HP baru: buka aplikasinya → Dompet �
 |---|---|
 | `index.html` | Seluruh aplikasi (HTML, CSS, JS) |
 | `sw.js` | Supaya bisa dibuka offline |
+| `font.woff2`, `font-LICENSE.txt` | Font Plus Jakarta Sans (lisensi SIL OFL) |
 | `manifest.json`, `icon*` | Supaya bisa dipasang seperti aplikasi |
