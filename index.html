@@ -1223,7 +1223,10 @@ let lock=ls.get('cu_lock',null),hiddenAt=0,pinBuf='',pinFails=0,pinWait=0;
 async function hashPin(pin,salt){return toB64(await crypto.subtle.digest('SHA-256',enc.encode(salt+':'+pin)))}
 function drawPin(msg){$('#pdots').innerHTML=Array.from({length:6},(_,k)=>`<i class="${k<pinBuf.length?'on':''}"></i>`).join('');if(msg!=null)$('#pmsg').textContent=msg;$('#pbio').style.visibility=lock?.bio?'visible':'hidden'}
 function showLock(){if(!lock)return;document.body.classList.add('locked');$('#lock').hidden=false;pinBuf='';drawPin('');if(lock.bio)setTimeout(bioUnlock,250)}
-function unlock(){document.body.classList.remove('locked');$('#lock').hidden=true;pinBuf=''}
+const ss={get(k){try{return+sessionStorage.getItem(k)||0}catch(e){return 0}},set(k,v){try{sessionStorage.setItem(k,String(v))}catch(e){}}};
+const touch=()=>{if(lock&&$('#lock').hidden)ss.set('cu_active',Date.now())};
+function unlock(){document.body.classList.remove('locked');$('#lock').hidden=true;pinBuf='';ss.set('cu_active',Date.now())}
+function needLock(){if(!lock)return false;const t=ss.get('cu_active');return!t||Date.now()-t>=Math.max(lock.after??60,15)*1000}
 async function pinKey(k){if(Date.now()<pinWait){drawPin('Terlalu banyak percobaan. Tunggu '+Math.ceil((pinWait-Date.now())/1000)+' detik.');return}
  if(k==='bs')pinBuf=pinBuf.slice(0,-1);else if(k==='bio'){bioUnlock();return}else if(pinBuf.length<6)pinBuf+=k;drawPin('');
  if(pinBuf.length===6){const ok=await hashPin(pinBuf,lock.salt)===lock.hash;if(ok){pinFails=0;unlock()}else{pinFails++;pinBuf='';const el=$('#pdots');el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');if(pinFails>=5){pinWait=Date.now()+30000;pinFails=0}drawPin(pinWait>Date.now()?'Terlalu banyak percobaan. Tunggu 30 detik.':'PIN salah')}}}
@@ -1231,7 +1234,7 @@ async function bioUnlock(){if(!lock?.bio)return;try{await navigator.credentials.
 async function bioAvail(){try{return!!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())}catch(e){return false}}
 async function bioEnroll(){try{const c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Disipling Arto'},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:'disipling-arto',displayName:'Disipling Arto'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});lock.bio=toB64(c.rawId);ls.set('cu_lock',lock);toast('Sidik jari aktif');render()}catch(e){toast('Sidik jari tidak diaktifkan')}}
 function pinSetup(){form('Buat PIN 6 angka',[{k:'p1',l:'PIN baru',t:'pin'},{k:'p2',l:'Ulangi PIN',t:'pin'}],{note:'PIN mengunci tampilan aplikasi di perangkat ini. Kalau lupa dan sinkron aktif, PIN bisa direset dengan kata sandi sinkron.',onSave:o=>{if(!/^\d{6}$/.test(o.p1))return'PIN harus 6 angka';if(o.p1!==o.p2)return'PIN tidak sama';
- (async()=>{const salt=toB64(crypto.getRandomValues(new Uint8Array(16)));lock={hash:await hashPin(o.p1,salt),salt,bio:lock?.bio||null,after:lock?.after??60};ls.set('cu_lock',lock);render();toast('Kunci PIN aktif');if(!lock.bio&&await bioAvail())setTimeout(async()=>{if(await ask('Pakai sidik jari juga?','Buka aplikasi dengan sidik jari atau wajah, PIN tetap bisa dipakai.','Aktifkan'))bioEnroll()},400)})()}})}
+ (async()=>{const salt=toB64(crypto.getRandomValues(new Uint8Array(16)));lock={hash:await hashPin(o.p1,salt),salt,bio:lock?.bio||null,after:lock?.after??60};ls.set('cu_lock',lock);ss.set('cu_active',Date.now());render();toast('Kunci PIN aktif');if(!lock.bio&&await bioAvail())setTimeout(async()=>{if(await ask('Pakai sidik jari juga?','Buka aplikasi dengan sidik jari atau wajah, PIN tetap bisa dipakai.','Aktifkan'))bioEnroll()},400)})()}})}
 function lockMenu(){if(!lock){pinSetup();return}
  pick('Kunci aplikasi',[['change','Ganti PIN','lock'],['bio',lock.bio?'Matikan sidik jari':'Aktifkan sidik jari','finger'],['after','Kunci otomatis: '+({0:'langsung',60:'setelah 1 menit',300:'setelah 5 menit'}[lock.after??60]),'clock'],['off','Matikan kunci','x']],'',async v=>{
   if(v==='change')pinSetup();else if(v==='bio'){if(lock.bio){lock.bio=null;ls.set('cu_lock',lock);render();toast('Sidik jari dimatikan')}else if(await bioAvail())bioEnroll();else toast('Perangkat ini tidak mendukung sidik jari untuk web')}
@@ -1239,7 +1242,8 @@ function lockMenu(){if(!lock){pinSetup();return}
   else form('Matikan kunci',[{k:'p',l:'Masukkan PIN sekarang',t:'pin'}],{saveLabel:'Matikan',onSave:o=>{(async()=>{if(await hashPin(o.p,lock.salt)!==lock.hash){toast('PIN salah');return}lock=null;ls.set('cu_lock',null);render();toast('Kunci dimatikan')})()}})})}
 async function forgotPin(){if(sync){form('Reset PIN',[{k:'p',l:'Kata sandi sinkron',t:'pass'}],{note:'Masukkan kata sandi sinkron GitHub untuk menghapus PIN.',saveLabel:'Reset',onSave:o=>{(async()=>{try{const k=await deriveKey(o.p,fromB64(sync.salt));if(toB64(await crypto.subtle.exportKey('raw',k))===sync.key){lock=null;ls.set('cu_lock',null);unlock();toast('PIN dihapus. Buat PIN baru di Profil.')}else toast('Kata sandi salah')}catch(e){toast('Gagal memeriksa kata sandi')}})()}});$('#ov').style.zIndex=120;return}
  if(await ask('Lupa PIN?','Sinkron tidak aktif, jadi PIN tidak bisa direset. Satu-satunya cara adalah menghapus semua data di perangkat ini.','Hapus data & PIN')){for(const k of['cu_data','cu_tomb','cu_lock','cu_shids'])localStorage.removeItem(k);location.reload()}}
-addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')hiddenAt=Date.now();else if(lock&&$('#lock').hidden&&Date.now()-hiddenAt>=(lock.after??60)*1000)showLock()});
+addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){hiddenAt=Date.now();touch()}else if(lock&&$('#lock').hidden&&Date.now()-hiddenAt>=(lock.after??60)*1000)showLock()});
+addEventListener('pagehide',touch);['pointerdown','keydown'].forEach(ev=>addEventListener(ev,()=>{const t=ss.get('cu_active');if(Date.now()-t>5000)touch()},{passive:true}));
 
 /* ---------- kotak masuk berbagi (share target) ---------- */
 async function readShare(){if(!/[?&]share=1/.test(location.search))return;history.replaceState(null,'',location.pathname+(location.hash||'#home'));
@@ -1278,7 +1282,7 @@ document.addEventListener('click',e=>{if(!ov.hidden&&shEl.contains(e.target))ret
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 $('#lkp').onclick=e=>{const b=e.target.closest('[data-p]');if(b)pinKey(b.dataset.p)};$('#pforgot').onclick=forgotPin;
 addEventListener('keydown',e=>{if(!$('#lock').hidden){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('bs')}});
-if(lock)showLock();
+if(needLock())showLock();else if(lock)touch();
 route();runRecurring();if(sync)doSync();if(share)shSync();readShare();
 setInterval(()=>{if(share&&document.visibilityState==='visible')shSync()},120000);
 addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&share&&Date.now()-(share.last||0)>20000)shSync()});
