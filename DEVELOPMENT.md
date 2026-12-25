@@ -69,7 +69,8 @@ Semua data ada di `localStorage['cu_data']` dalam bentuk `{koleksi: [objek...]}`
 | `arisan` | `name, fee, members, start (YYYY-MM), day, turn, wallet, paid{}, got` |
 | `chal` | `type (w52/nospend/cut)` + `base, start, marks{}` atau `month, target` atau `cat, pct, month` |
 | `misc` | dokumen bebas, misalnya `{id:'thr', amount, alloc{}}` |
-| `plan` | rencana simulasi saham: `code, fb, fs (fee %), mode (lot/modal), modal, buys[{p,lot}], sells[{p,lot}], sl, note` |
+| `plan` | rencana simulasi saham: `code, fb, fs (fee %), mode (lot/modal), modal, buys[{p,lot}], sells[{p,lot}], sl, note, cap, risk, win, trail, ref` |
+| `trade` | jurnal trading (lihat bagian Simulasi saham) |
 
 Kunci lain di `localStorage`:
 
@@ -102,16 +103,37 @@ Di `sessionStorage`, `cu_active` mencatat waktu aktif terakhir, supaya refresh t
 
 ## Simulasi saham (`#sim`)
 
-- Masuk dari tombol kalkulator di halaman Investasi, kartu "Simulasi buy/sell saham", atau dari Alat.
-- Rumus:
+Masuk dari tombol kalkulator di halaman Investasi, kartu "Simulasi buy/sell saham", atau dari Alat. Ada tiga tab: **Rencana**, **Jurnal**, **Bandingkan**.
+
+- **Rumus inti** (`simCalc`):
   - Modal = Σ(harga × lot × 100) + fee beli (dibulatkan per order).
-  - Harga rata-rata = nilai beli ÷ lembar.
   - Titik impas = (modal ÷ lembar) ÷ (1 − fee jual), dibulatkan naik ke fraksi.
   - Laba tiap target = nilai jual − fee jual − porsi modal.
-  - R:R = laba per lot di TP1 ÷ rugi per lot di stop loss.
-- Fraksi harga BEI: <200 → 1, 200–<500 → 2, 500–<2.000 → 5, 2.000–<5.000 → 10, ≥5.000 → 25 (`tickOf`, `ceilTick`, `floorTick`, `roundTick`).
-- Default fee 0,15% beli dan 0,25% jual, disimpan di `cu_prefs.fb` dan `cu_prefs.fs` setiap kali diubah.
-- Fungsi utama: `simCalc()` (perhitungan murni), `drawSimForm()` (form dibangun sekali), `drawSimRes()` (dihitung ulang tiap ketikan), `simExec()` (ke portofolio dan/atau transaksi).
+  - R:R = laba per lot di TP1 ÷ rugi per lot di SL.
+- **Manajemen risiko:**
+  - Lot maksimal = floor(modal × risiko% ÷ (entry×100×(1+fee beli) − SL×100×(1−fee jual))).
+  - Peringatan: tanpa SL, SL di atas rata-rata, TP1 di bawah titik impas, R:R < 1,5, jarak SL >10% atau <1,5%, porsi >25%, risiko melebihi batas, ARA/ARB.
+  - Expected value = win% × laba semua target + (1−win%) × rugi SL. Win rate impas = rugi ÷ (laba + rugi).
+- **Tombol R:R 1:2:** TP = (modal per lembar + 2 × risiko per lembar) ÷ (1 − fee jual).
+- **Kalkulator averaging:** lot tambahan = L × (A − T) ÷ (T − N) (L lot dimiliki, A rata-rata, N harga baru, T target), tanpa fee pada harga rata-rata.
+- **Setelah TP1** (`trail`: none/avg/bep): laba terkunci = laba TP1 + sisa lot dijual di level SL baru.
+- **ARA/ARB** (`arLimits`): aturan BEI per Desember 2026.
+  - Rp1–10: ±Rp1.
+  - Rp11–14: ARA 35%, ARB Rp1.
+  - Rp15–200: ARA 35%.
+  - Rp200–5.000: ARA 25%.
+  - Di atas Rp5.000: ARA 20%.
+  - ARB 7% (bisa diubah di `cu_prefs.arb`) berlaku s.d. 30 Juni 2027 menurut Kep-00186/BEI/12-2026.
+  - ARA dibulatkan turun ke fraksi, ARB dibulatkan naik.
+- **Fraksi harga BEI:** <200 → 1, 200–<500 → 2, 500–<2.000 → 5, 2.000–<5.000 → 10, ≥5.000 → 25.
+- **Preferensi** di `cu_prefs`: `fb`, `fs`, `cap`, `risk`, `arb`, dan `feeProfiles` [{name,fb,fs}].
+- **Jurnal** (koleksi `trade`): `code, planId, fb, fs, buys[{p,lot,date}], sells[{p,lot,date}], plan{tp[],sl,rr,avg}, note`.
+  - `tradeCalc`: laba terealisasi = hasil jual bersih − (rata-rata modal per lembar × lembar terjual).
+  - R = laba ÷ risiko rencana.
+  - "Melewati SL" bila ada harga jual di bawah SL rencana dikurangi 1 fraksi.
+  - Statistik: win rate, profit factor, rata-rata untung/rugi, R rata-rata, disiplin SL.
+- **Bandingkan:** 2–3 rencana tersimpan. Nilai terbaik per baris diberi warna hijau.
+- **Kartu gambar** (`simCard`): PNG 1080×1350 dari canvas, dibagikan lewat Web Share atau diunduh. Tanpa watermark, dengan penafian "bukan rekomendasi".
 
 ## Cara menguji
 
@@ -139,4 +161,5 @@ Di `sessionStorage`, `cu_active` mencatat waktu aktif terakhir, supaya refresh t
 - v4: bar ketik cepat permanen, titik ribuan otomatis.
 - v5: notifikasi bank, scan struk, rapor, langganan, investasi, zakat/THR/arisan/patungan, tantangan, PIN dan sidik jari, kalender, dompet bersama, multi mata uang.
 - v5.1: refresh tidak memicu kunci.
+- v5.3: simulasi saham lanjutan (lot dari risiko, peringatan, expected value, kalkulator averaging, SL pindah setelah TP1, ARA/ARB, jurnal trading, profil fee, grafik, bandingkan, kartu gambar).
 - v5.2: simulasi saham (plan buy-sell bertahap, mode modal, fee, titik impas, TP/SL, R:R, skenario harga, fraksi BEI, simpan rencana, eksekusi ke portofolio).
