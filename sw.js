@@ -1,6 +1,6 @@
 // Menyimpan file aplikasi agar bisa dibuka offline, dan menerima "Bagikan ke Disipling Arto"
 // tanpa mengirim isinya ke server. Tidak menyentuh data keuangan.
-const CACHE = 'catat-uang-v7';
+const CACHE = 'catat-uang-v8';
 const INBOX = 'share-inbox';
 const OCR = 'ocr-v1';
 const FILES = ['./', './index.html', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png', './font.woff2'];
